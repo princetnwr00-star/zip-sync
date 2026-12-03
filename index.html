@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZipSync – push a zip to GitHub as one commit</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗜️</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1f3f6;--card:#fff;--ink:#14181f;--mute:#5d6675;--line:#dde1e8;--add:#17803f;--addbg:#e4f5ea;--mod:#a35f00;--modbg:#fdf0d8;--del:#c22f2f;--delbg:#fbe5e5;--acc:#2f55e4;--accink:#fff;--r:10px;
+--sans:'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#12151a;--card:#1b1f26;--ink:#eceff4;--mute:#97a1b2;--line:#2b313b;--add:#4cc27d;--addbg:#173325;--mod:#e8a93c;--modbg:#38290f;--del:#f06b6b;--delbg:#3b1b1b;--acc:#7b97ff;--accink:#0c1230}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+main{max-width:720px;margin:0 auto;padding:20px 16px 80px}
+h1{font-size:28px;margin:8px 0 2px;letter-spacing:-.02em}
+.sub{color:var(--mute);margin:0 0 20px}
+section{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input[type=text],input[type=password],select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
+input:focus-visible,select:focus-visible,button:focus-visible,.drop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);margin:10px 0 0}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+button{font:inherit;font-weight:700;padding:11px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:var(--accink);border-color:var(--acc);width:100%;margin-top:14px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.drop{border:2px dashed var(--line);border-radius:var(--r);padding:26px 12px;text-align:center;color:var(--mute);cursor:pointer}
+.drop.on{border-color:var(--acc);color:var(--ink)}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chip{font-family:var(--mono);font-size:13px;padding:4px 10px;border-radius:99px}
+.chip.a{background:var(--addbg);color:var(--add)}.chip.m{background:var(--modbg);color:var(--mod)}.chip.d{background:var(--delbg);color:var(--del)}.chip.u{background:var(--bg);color:var(--mute)}
+.diff{border:1px solid var(--line);border-radius:8px;max-height:46vh;overflow:auto;font-family:var(--mono);font-size:13px}
+.line{display:flex;align-items:center;gap:8px;padding:5px 10px;border-left:4px solid transparent}
+.line+.line{border-top:1px solid var(--line)}
+.line.a{background:var(--addbg);border-left-color:var(--add)}.line.m{background:var(--modbg);border-left-color:var(--mod)}.line.d{background:var(--delbg);border-left-color:var(--del)}
+.line input{accent-color:var(--acc);flex:none}
+.line span{overflow-wrap:anywhere}
+.line b{flex:none;width:14px;text-align:center}
+.warn{background:var(--modbg);color:var(--mod);border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+#log{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--mute);margin:0}
+.ok{color:var(--add);font-weight:700}.err{color:var(--del);font-weight:700}
+.bar{height:6px;background:var(--bg);border-radius:9px;overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+a{color:var(--acc)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>ZipSync</h1>
+<p class="sub">Drop a zip on a repo. Changed files are replaced, new files are added, missing files are deleted. One commit.</p>
+
+<section>
+<h2>1. GitHub token</h2>
+<label for="tok">Personal access token (needs Contents: read &amp; write)</label>
+<input id="tok" type="password" autocomplete="off" placeholder="github_pat_… or ghp_…">
+<label class="chk"><input id="rem" type="checkbox"> Remember on this device</label>
+<p class="hint">The token only goes to api.github.com from your browser. Nothing else receives it.</p>
+<button class="pri" id="load">Load my repos</button>
+</section>
+
+<section id="s2" hidden>
+<h2>2. Repository</h2>
+<label for="rq">Search</label>
+<input id="rq" type="text" placeholder="Filter repos">
+<label for="repo">Repository</label>
+<select id="repo"></select>
+<div class="row">
+<div><label for="br">Branch</label><select id="br"></select></div>
+<div><label for="pre">Subfolder (optional)</label><input id="pre" type="text" placeholder="e.g. docs"></div>
+</div>
+</section>
+
+<section id="s3" hidden>
+<h2>3. Zip</h2>
+<div class="drop" id="drop" tabindex="0" role="button">Tap to choose a .zip, or drop it here</div>
+<input id="file" type="file" accept=".zip,application/zip" hidden>
+<p class="hint" id="zinfo"></p>
+<label class="chk"><input id="strip" type="checkbox"> <span id="striplbl">Remove top folder from paths</span></label>
+<label class="chk"><input id="del" type="checkbox" checked> Delete repo files that are not in the zip</label>
+<label for="msg">Commit message</label>
+<input id="msg" type="text" value="Sync from zip">
+<button class="pri" id="analyze" disabled>Compare with repo</button>
+</section>
+
+<section id="s4" hidden>
+<h2>4. Review</h2>
+<div class="chips" id="chips"></div>
+<div id="warns"></div>
+<div class="diff" id="diff"></div>
+<button class="pri" id="push">Commit to GitHub</button>
+</section>
+
+<section id="s5" hidden>
+<h2>Progress</h2>
+<pre id="log"></pre>
+<div class="bar"><i id="pb"></i></div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const st={token:'',repos:[],zip:null,entries:[],root:null,plan:null,ref:null,commit:null};
+const JUNK=/(^|\/)(__MACOSX|\.git|\.DS_Store|Thumbs\.db)(\/|$)/;
+const encRef=b=>b.split('/').map(encodeURIComponent).join('/');
+
+async function gh(path,opts={}){
+  const r=await fetch('https://api.github.com'+path,{...opts,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+st.token,'X-GitHub-Api-Version':'2022-11-28',...(opts.body?{'Content-Type':'application/json'}:{})}});
+  if(!r.ok){let m='';try{m=(await r.json()).message}catch{}const e=new Error(r.status+' '+(m||r.statusText));e.status=r.status;throw e}
+  return r.status===204?null:r.json();
+}
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}}))}
+async function gitSha(u8){
+  const h=new TextEncoder().encode(`blob ${u8.length}\0`),b=new Uint8Array(h.length+u8.length);b.set(h);b.set(u8,h.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+const log=(t,c)=>{const l=$('#log');l.innerHTML='';if(Array.isArray(t))t.forEach(x=>l.append(x+'\n'));else{const s=document.createElement('span');if(c)s.className=c;s.textContent=t;l.append(s)}};
+const logAdd=t=>{$('#log').append(t+'\n')};
+const prog=p=>{$('#pb').style.width=Math.round(p*100)+'%'};
+
+// token + repos
+$('#tok').value=localStorage.getItem('zs_tok')||'';$('#rem').checked=!!$('#tok').value;
+async function loadRepos(){
+  st.token=$('#tok').value.trim();if(!st.token)return alert('Paste your token first.');
+  const b=$('#load');b.disabled=true;b.textContent='Loading…';
+  try{
+    let all=[];for(let p=1;p<=10;p++){
+      const a=await gh(`/user/repos?per_page=100&page=${p}&sort=pushed&affiliation=owner,collaborator,organization_member`);
+      all=all.concat(a);if(a.length<100)break}
+    st.repos=all;
+    if($('#rem').checked)localStorage.setItem('zs_tok',st.token);else localStorage.removeItem('zs_tok');
+    fillRepos();$('#s2').hidden=false;$('#s3').hidden=false;b.textContent='Reload repos';
+  }catch(e){b.textContent='Load my repos';alert('Could not load repos: '+e.message+'\nCheck that the token is valid and not expired.')}
+  b.disabled=false;
+}
+function fillRepos(){
+  const q=$('#rq').value.toLowerCase(),sel=$('#repo'),prev=sel.value;sel.innerHTML='';
+  st.repos.filter(r=>r.full_name.toLowerCase().includes(q)).forEach(r=>{const o=document.createElement('option');o.value=r.full_name;o.textContent=r.full_name+(r.private?' 🔒':'');o.dataset.def=r.default_branch;sel.append(o)});
+  if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+  loadBranches();
+}
+async function loadBranches(){
+  const o=$('#repo').selectedOptions[0],br=$('#br');br.innerHTML='';resetPlan();if(!o)return;
+  try{
+    const bs=await gh(`/repos/${o.value}/branches?per_page=100`);
+    bs.forEach(b=>{const x=document.createElement('option');x.value=x.textContent=b.name;br.append(x)});
+    br.value=o.dataset.def;
+  }catch(e){const x=document.createElement('option');x.value=x.textContent=o.dataset.def;br.append(x)}
+  updateAnalyze();
+}
+
+// zip
+async function setZip(f){
+  if(!f)return;$('#zinfo').textContent='Reading zip…';resetPlan();
+  try{
+    st.zip=await JSZip.loadAsync(f);
+    st.entries=Object.values(st.zip.files).filter(e=>!e.dir&&!JUNK.test(e.name));
+    const tops=new Set(st.entries.map(e=>e.name.split('/')[0]));
+    st.root=(tops.size===1&&st.entries.every(e=>e.name.includes('/')))?[...tops][0]:null;
+    $('#strip').checked=!!st.root;$('#strip').disabled=!st.root;
+    $('#striplbl').textContent=st.root?`Remove top folder “${st.root}” from paths`:'No single top folder found';
+    $('#zinfo').textContent=`${f.name}: ${st.entries.length} files`;
+  }catch(e){st.zip=null;$('#zinfo').textContent='That file is not a valid zip.'}
+  updateAnalyze();
+}
+function updateAnalyze(){$('#analyze').disabled=!(st.zip&&st.entries.length&&$('#repo').value&&$('#br').value)}
+function resetPlan(){st.plan=null;$('#s4').hidden=true;$('#s5').hidden=true}
+const cleanPre=()=>$('#pre').value.trim().replace(/^\/+|\/+$/g,'');
+
+// analyze
+async function analyze(){
+  const full=$('#repo').value,br=$('#br').value,pre=cleanPre(),b=$('#analyze');
+  b.disabled=true;b.textContent='Comparing…';$('#s5').hidden=false;prog(0);log('Reading branch…');
+  try{
+    let ref;try{ref=await gh(`/repos/${full}/git/ref/heads/${encRef(br)}`)}catch(e){
+      if(e.status===404||e.status===409)throw new Error('Branch not found or repo is empty. Create a first commit (e.g. a README) in GitHub, then try again.');throw e}
+    const commit=await gh(`/repos/${full}/git/commits/${ref.object.sha}`);
+    logAdd('Reading repo tree…');
+    const tree=await gh(`/repos/${full}/git/trees/${commit.tree.sha}?recursive=1`);
+    const remote=new Map();
+    tree.tree.forEach(t=>{if(t.type!=='blob'||t.mode==='120000')return;
+      if(pre&&!t.path.startsWith(pre+'/'))return;remote.set(t.path,{sha:t.sha,mode:t.mode})});
+    const strip=$('#strip').checked&&st.root,local=new Map();let n=0;
+    for(const e of st.entries){
+      let p=strip?e.name.slice(st.root.length+1):e.name;if(!p)continue;if(pre)p=pre+'/'+p;
+      const u8=await e.async('uint8array');
+      local.set(p,{entry:e,sha:await gitSha(u8),size:u8.length});
+      if(++n%20===0){prog(n/st.entries.length);}
+    }
+    const items=[];let same=0;
+    local.forEach((l,p)=>{const r=remote.get(p);
+      if(!r)items.push({p,s:'a',l,on:true});
+      else if(r.sha!==l.sha)items.push({p,s:'m',l,mode:r.mode,on:true});
+      else same++});
+    if($('#del').checked)remote.forEach((r,p)=>{if(!local.has(p))items.push({p,s:'d',on:true})});
+    items.sort((x,y)=>x.p.localeCompare(y.p));
+    st.plan={items,same,ref:ref.object.sha,commit,tree,full,br,truncated:tree.truncated,remoteCount:remote.size,localCount:local.size};
+    prog(1);log('Done. Review the changes below.');renderPlan();
+  }catch(e){log('Error: '+e.message,'err')}
+  b.disabled=false;b.textContent='Compare with repo';
+}
+
+function renderPlan(){
+  const P=st.plan,c={a:0,m:0,d:0};P.items.forEach(i=>c[i.s]++);
+  $('#s4').hidden=false;
+  $('#chips').innerHTML=`<span class="chip a">+${c.a} new</span><span class="chip m">~${c.m} changed</span><span class="chip d">−${c.d} deleted</span><span class="chip u">${P.same} same</span>`;
+  const w=[];
+  if(P.truncated)w.push('The repo is very large and GitHub returned a partial file list. Deletions may be incomplete, so turn off “Delete repo files” for this run.');
+  if(c.d>0&&c.d>=Math.max(5,P.remoteCount*0.5))w.push(`This will delete ${c.d} of ${P.remoteCount} files. Check that the zip is the right one.`);
+  $('#warns').innerHTML='';w.forEach(t=>{const d=document.createElement('div');d.className='warn';d.textContent=t;$('#warns').append(d)});
+  const box=$('#diff');box.innerHTML='';
+  if(!P.items.length){box.innerHTML='<div class="line"><span>Repo already matches the zip. Nothing to commit.</span></div>'}
+  P.items.forEach(i=>{
+    const row=document.createElement('label');row.className='line '+i.s;row.style.margin=0;row.style.color='inherit';row.style.fontSize='13px';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=i.on;cb.onchange=()=>{i.on=cb.checked;count()};
+    const g=document.createElement('b');g.textContent={a:'+',m:'~',d:'−'}[i.s];
+    const sp=document.createElement('span');sp.textContent=i.p;
+    row.append(cb,g,sp);box.append(row)});
+  count();$('#s4').scrollIntoView({behavior:'smooth'});
+}
+function count(){const n=st.plan.items.filter(i=>i.on).length;$('#push').disabled=!n;$('#push').textContent=n?`Commit ${n} change${n>1?'s':''} to ${st.plan.br}`:'Nothing to commit'}
+
+// push
+async function push(){
+  const P=st.plan,ch=P.items.filter(i=>i.on);if(!ch.length)return;
+  if(!confirm(`Commit ${ch.length} changes to ${P.full} (${P.br})?`))return;
+  const b=$('#push');b.disabled=true;$('#s5').hidden=false;prog(0);
+  try{
+    // re-check branch hasn't moved
+    const cur=await gh(`/repos/${P.full}/git/ref/heads/${encRef(P.br)}`);
+    if(cur.object.sha!==P.ref)throw new Error('The branch changed on GitHub since you compared. Press “Compare with repo” again.');
+    const up=ch.filter(i=>i.s!=='d');let done=0;const shas=new Map();
+    log(`Uploading ${up.length} files…`);
+    await pool(up,4,async i=>{
+      const content=await i.l.entry.async('base64');
+      const r=await gh(`/repos/${P.full}/git/blobs`,{method:'POST',body:JSON.stringify({content,encoding:'base64'})});
+      shas.set(i.p,r.sha);prog(++done/(up.length+3));
+    });
+    logAdd('Building commit…');
+    const entries=ch.map(i=>i.s==='d'?{path:i.p,mode:'100644',type:'blob',sha:null}:{path:i.p,mode:i.mode||'100644',type:'blob',sha:shas.get(i.p)});
+    const tree=await gh(`/repos/${P.full}/git/trees`,{method:'POST',body:JSON.stringify({base_tree:P.commit.tree.sha,tree:entries})});prog(.9);
+    const commit=await gh(`/repos/${P.full}/git/commits`,{method:'POST',body:JSON.stringify({message:$('#msg').value||'Sync from zip',tree:tree.sha,parents:[P.ref]})});prog(.95);
+    await gh(`/repos/${P.full}/git/refs/heads/${encRef(P.br)}`,{method:'PATCH',body:JSON.stringify({sha:commit.sha})});prog(1);
+    const l=$('#log');l.innerHTML='';const s=document.createElement('span');s.className='ok';s.textContent='Committed. ';l.append(s);
+    const a=document.createElement('a');a.href=commit.html_url;a.target='_blank';a.rel='noopener';a.textContent='View commit on GitHub';l.append(a);
+    $('#s4').hidden=true;
+  }catch(e){log('Error: '+e.message,'err');b.disabled=false}
+}
+
+// wire up
+$('#load').onclick=loadRepos;
+$('#rq').oninput=fillRepos;$('#repo').onchange=loadBranches;$('#br').onchange=()=>{resetPlan();updateAnalyze()};
+$('#pre').oninput=resetPlan;$('#strip').onchange=resetPlan;$('#del').onchange=resetPlan;
+const drop=$('#drop'),fi=$('#file');
+drop.onclick=()=>fi.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>setZip(fi.files[0]);
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',e=>setZip(e.dataTransfer.files[0]));
+$('#analyze').onclick=analyze;$('#push').onclick=push;
+</script>
+</body>
+</html>
